@@ -1,8 +1,8 @@
 """Mount the repair intake, stock, estimates and witnessed handoff."""
 from fastapi import APIRouter
 
-from domain import coupons, intake, matches, reservations, stock, witnesses
+from domain import blind, coupons, intake, matches, reservations, stock, witnesses
 
 router = APIRouter()
-for module in (intake, stock, coupons, matches, reservations, witnesses):
+for module in (intake, stock, coupons, matches, reservations, witnesses, blind):
     router.include_router(module.router)

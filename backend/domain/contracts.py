@@ -19,6 +19,7 @@ class LockState(StrEnum):
     LOCKED = "locked"
     WITHDRAWN = "withdrawn"
     WITNESSED = "witnessed"
+    REVIEW = "review"
 
 
 class ObjectIn(BaseModel):
@@ -76,3 +77,13 @@ class WitnessIn(BaseModel):
     bead_code: Code
     observed_rgb: RGB
     note: str = Field(min_length=8, max_length=280)
+
+
+class BlindReadingIn(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    observed_rgb: RGB
+    note: str = Field(min_length=8, max_length=280)
+    # Optional client-generated retry key; the same key on a retried POST is
+    # replayed instead of inserting a second reading. The authenticated
+    # reader identity plus the (lock, reader) uniqueness cover plain retries.
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=80)

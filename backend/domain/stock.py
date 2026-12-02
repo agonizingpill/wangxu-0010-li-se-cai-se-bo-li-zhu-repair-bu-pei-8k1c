@@ -29,7 +29,7 @@ def physical_fit(socket, bead):
 def inventory(conn, limit):
     return conn.execute("""
         SELECT b.*,NOT EXISTS(SELECT 1 FROM bead_locks l WHERE l.bead_code=b.code
-                                   AND l.status IN ('locked','witnessed')) AS available
+                                   AND l.status IN ('locked','witnessed','review')) AS available
         FROM bead_inventory b ORDER BY b.code LIMIT %s
         """, (limit,)).fetchall()
 

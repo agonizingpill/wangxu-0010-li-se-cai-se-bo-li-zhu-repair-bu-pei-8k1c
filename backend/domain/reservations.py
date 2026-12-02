@@ -1,16 +1,19 @@
 """Enforce consent, archived provenance, fit and one active seat per spare bead."""
 from fastapi import APIRouter, Depends
+from psycopg.types.json import Jsonb
 
 from core.access import allow
 from core.db import transaction
 from core.errors import DomainError
+from domain.color_bound import HANDOVER_COLOR_DELTA, estimate_seat_upper_bound
 from domain.contracts import BeadLockIn, LockState, WithdrawalIn
 from domain.intake import get_socket
 from domain.matches import load_match
 from domain.stock import get_bead, physical_fit
 
 router = APIRouter(tags=["Reversible reserve"])
-FIELDS = "id,socket,bead_code,matching_job_id,status,locked_at,withdrawn_at,withdrawal_note"
+FIELDS = ("id,socket,bead_code,matching_job_id,status,locked_at,withdrawn_at,withdrawal_note,"
+          "color_upper_bound,upper_bound_line,upper_bound_basis,upper_bound_at")
 
 
 def get_lock(conn, lock_id, *, lock=False):
@@ -43,14 +46,23 @@ def reserve(socket: str, body: BeadLockIn, actor=Depends(allow("operator", "admi
         match = load_match(conn, socket, body.job_id)
         eligible(seat, bead, match)
         occupied = conn.execute("""
-            SELECT 1 FROM bead_locks WHERE status IN ('locked','witnessed') AND (socket=%s OR bead_code=%s)
+            SELECT 1 FROM bead_locks WHERE status IN ('locked','witnessed','review')
+            AND (socket=%s OR bead_code=%s)
             """, (socket, body.bead_code)).fetchone()
         if occupied:
             raise DomainError(409, "The spare bead or socket is already reserved or witnessed")
+        # Freeze the seat color-difference upper bound using the board error
+        # carried by this matching run. The witness lane is decided from this
+        # snapshot for the lifetime of the reservation.
+        bound_snapshot = estimate_seat_upper_bound(
+            match["evidence"], body.bead_code, line=HANDOVER_COLOR_DELTA)
         return conn.execute(f"""
-            INSERT INTO bead_locks(socket,bead_code,matching_job_id,locked_by)
-            VALUES (%s,%s,%s,%s) RETURNING {FIELDS}
-            """, (socket, body.bead_code, body.job_id, actor["id"])).fetchone()
+            INSERT INTO bead_locks(socket,bead_code,matching_job_id,locked_by,
+                color_upper_bound,upper_bound_line,upper_bound_basis,upper_bound_at)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,now()) RETURNING {FIELDS}
+            """, (socket, body.bead_code, body.job_id, actor["id"],
+                  bound_snapshot.get("upper_bound_delta_e"), HANDOVER_COLOR_DELTA,
+                  Jsonb(bound_snapshot))).fetchone()
 
 
 @router.post("/bead-locks/{lock_id}/withdraw")
